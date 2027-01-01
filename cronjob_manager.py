@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Optional, Dict, List, Any
 
 # Configuration
-BASE_DIR = Path('/opt/data/cronjob-manager')
+BASE_DIR = Path(os.environ.get('CRONJOB_DIR', '/opt/data/cronjob-manager'))
 TASKS_FILE = BASE_DIR / 'tasks.json'
 LOCK_FILE = BASE_DIR / 'tasks.lock'
 LOGS_DIR = BASE_DIR / 'logs'

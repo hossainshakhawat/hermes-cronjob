@@ -4,7 +4,7 @@ Queue Status CLI - Show current CronJob Manager queue status
 """
 
 import sys
-from cronjob_manager import get_queue_status, list_tasks, load_tasks
+from cronjob_manager import get_queue_status, list_tasks
 
 
 def print_header(title: str):

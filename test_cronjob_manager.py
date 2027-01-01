@@ -5,19 +5,12 @@ Runs comprehensive tests on all functions.
 """
 
 import sys
-import json
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 import os
 from datetime import datetime, timezone, timedelta
 
-# Add the project directory to path
-sys.path.insert(0, '/opt/data/projects/hermes-cronjob')
-
-from cronjob_manager import (
-    load_tasks, save_tasks, add_task, remove_task, update_task,
-    list_tasks, get_next_task, mark_running, mark_completed, mark_failed,
-    cleanup_stale_tasks, get_queue_status, create_backup, task_lock,
-    TASKS_FILE, BASE_DIR, _get_empty_queue
-)
 
 
 class TestRunner:
@@ -48,7 +41,7 @@ class TestRunner:
         print(f"\n{'='*60}")
         print(f"TEST SUMMARY: {self.passed}/{total} passed")
         if self.failed > 0:
-            print(f"Failed tests:")
+            print("Failed tests:")
             for r in self.results:
                 if not r["passed"]:
                     print(f"  - {r['name']}: {r['details']}")
@@ -58,6 +51,22 @@ class TestRunner:
 
 def run_tests():
     """Run all tests."""
+    with tempfile.TemporaryDirectory() as root, patch.dict(
+        os.environ, CRONJOB_DIR=root, CRONJOB_AGENTS=''
+    ):
+        return _run_tests(Path(root))
+
+
+def _run_tests(root):
+    import cronjob_manager as cm
+    if cm.BASE_DIR != root or Path(cm.__file__).parent != Path(__file__).resolve().parent:
+        raise RuntimeError('Refusing to run outside the isolated test checkout')
+    from cronjob_manager import (
+        load_tasks, save_tasks, add_task, remove_task, update_task,
+        list_tasks, get_next_task, mark_running, mark_completed, mark_failed,
+        cleanup_stale_tasks, get_queue_status, create_backup, task_lock,
+        _get_empty_queue,
+    )
     runner = TestRunner()
     
     print("\n" + "="*60)
@@ -97,7 +106,7 @@ def run_tests():
     )
     runner.test(
         "Add task with priority 3 (normal)",
-        result1["success"] == True,
+        result1["success"],
         f"Result: {result1}"
     )
     task1_id = result1.get("task_id")
@@ -111,7 +120,7 @@ def run_tests():
     )
     runner.test(
         "Add task with priority 1 (critical)",
-        result2["success"] == True,
+        result2["success"],
         f"Result: {result2}"
     )
     task2_id = result2.get("task_id")
@@ -125,7 +134,7 @@ def run_tests():
     )
     runner.test(
         "Add task with priority 5 (background)",
-        result3["success"] == True,
+        result3["success"],
         f"Result: {result3}"
     )
     task3_id = result3.get("task_id")
@@ -169,7 +178,7 @@ def run_tests():
     
     runner.test(
         "Mark task as running",
-        mark_running(task2_id) == True,
+        mark_running(task2_id),
         f"Task ID: {task2_id}"
     )
     
@@ -191,7 +200,7 @@ def run_tests():
     
     runner.test(
         "Mark task as completed",
-        mark_completed(task2_id) == True,
+        mark_completed(task2_id),
         f"Task ID: {task2_id}"
     )
     
@@ -218,7 +227,7 @@ def run_tests():
     mark_running(task1_id)
     runner.test(
         "Mark task as failed (first attempt)",
-        mark_failed(task1_id, "Test error message") == True,
+        mark_failed(task1_id, "Test error message"),
         f"Task ID: {task1_id}"
     )
     
@@ -248,7 +257,7 @@ def run_tests():
     
     runner.test(
         "Update task priority",
-        update_task(task3_id, priority=2) == True,
+        update_task(task3_id, priority=2),
         f"Task ID: {task3_id}"
     )
     
@@ -287,7 +296,7 @@ def run_tests():
     )
     runner.test(
         "Duplicate task rejected",
-        dup_result["success"] == False and "Duplicate" in dup_result.get("error", ""),
+        not dup_result["success"] and "Duplicate" in dup_result.get("error", ""),
         f"Result: {dup_result}"
     )
     
@@ -301,7 +310,7 @@ def run_tests():
     )
     runner.test(
         "Invalid agent rejected",
-        bad_agent["success"] == False,
+        not bad_agent["success"],
         f"Result: {bad_agent}"
     )
     
@@ -313,7 +322,7 @@ def run_tests():
     )
     runner.test(
         "Invalid priority rejected",
-        bad_priority["success"] == False,
+        not bad_priority["success"],
         f"Result: {bad_priority}"
     )
     
@@ -344,7 +353,7 @@ def run_tests():
     
     runner.test(
         "Remove task by ID",
-        remove_task(task3_id) == True,
+        remove_task(task3_id),
         f"Task ID: {task3_id}"
     )
     
@@ -401,8 +410,6 @@ def run_tests():
         save_tasks(_get_empty_queue())
     
     from concurrent.futures import ThreadPoolExecutor, wait
-    import cronjob_manager as cm
-    
     def add_task_thread(i):
         return cm.add_task(f'Concurrent-{i}', 'agent-qa', f'test body {i}', 3)
     
@@ -461,7 +468,7 @@ def generate_report(success: bool, results: list) -> str:
         status = "✅ Pass" if r["passed"] else "❌ Fail"
         report += f"| {r['name']} | {status} |\n"
     
-    report += f"""
+    report += """
 ## Test Groups
 
 ### 1. Load/Save Tasks
@@ -549,12 +556,6 @@ def generate_report(success: bool, results: list) -> str:
 if __name__ == "__main__":
     success, results = run_tests()
     
-    # Generate and save report
-    report = generate_report(success, results)
-    report_path = BASE_DIR / "TEST_RESULTS.md"
-    with open(report_path, 'w') as f:
-        f.write(report)
-    
-    print(f"\n📄 Test report saved to: {report_path}")
+    print(generate_report(success, results))
     
     sys.exit(0 if success else 1)
