@@ -20,6 +20,13 @@ class Scheduler(unittest.TestCase):
         self.assertEqual(cm.BASE_DIR, Path(root))
         self.task = cm.add_task('first', 'agent-qa', 'check')['task_id']
 
+    def test_update_log(self):
+        with self.assertLogs(self.cm.logger) as logs:
+            self.assertTrue(self.cm.update_task(self.task, body='redact'))
+        self.assertIn(self.task, logs.output[0])
+        self.assertIn('body', logs.output[0])
+        self.assertNotIn('redact', str(logs.output))
+
     def test_live_roles(self):
         os.environ['CRONJOB_AGENTS'] = 'new'
         self.assertFalse(self.cm.add_task('second', 'agent-qa', 'check')['success'])

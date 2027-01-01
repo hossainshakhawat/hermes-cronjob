@@ -297,7 +297,7 @@ def update_task(task_id: str, **updates) -> bool:
                 
                 task.update(updates)
                 if save_tasks(data):
-                    logger.info(f"Updated task {task_id}: {updates}")
+                    logger.info('Updated task %s: %s', task_id, sorted(updates))
                     return True
                 return False
         
