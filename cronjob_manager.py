@@ -107,35 +107,20 @@ def task_lock():
 def load_tasks() -> Dict[str, Any]:
     """
     Load task queue from JSON file with shared (read) lock.
-    Returns empty queue structure if file doesn't exist or is invalid.
+    Only a missing file starts an empty queue.
     """
-    if not TASKS_FILE.exists():
-        logger.info("Tasks file not found, returning empty queue")
-        return _get_empty_queue()
-    
     try:
-        with open(TASKS_FILE, 'r') as f:
-            fcntl.flock(f.fileno(), fcntl.LOCK_SH)  # Shared lock for read
-            try:
-                data = json.load(f)
-            finally:
-                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-        
-        # Ensure required fields exist
-        if "tasks" not in data:
-            data["tasks"] = []
-        if "version" not in data:
-            data["version"] = "1.0"
-        if "history" not in data:
-            data["history"] = {"completed_today": 0, "failed_today": 0, "last_execution": None}
-        
-        return data
-    except json.JSONDecodeError as e:
-        logger.error(f"Invalid JSON in tasks file: {e}")
+        handle = open(TASKS_FILE, 'r', encoding='utf-8')
+    except FileNotFoundError:
         return _get_empty_queue()
-    except Exception as e:
-        logger.error(f"Error loading tasks: {e}")
-        return _get_empty_queue()
+    with handle:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+        data = json.load(handle)
+    if not isinstance(data, dict) or not isinstance(data.get('tasks'), list):
+        raise ValueError('Invalid task queue')
+    data.setdefault('version', '1.0')
+    data.setdefault('history', _get_empty_queue()['history'])
+    return data
 
 
 def save_tasks(data: Dict[str, Any]) -> bool:

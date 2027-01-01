@@ -6,6 +6,34 @@ import unittest
 from pathlib import Path
 
 
+from unittest.mock import patch
+
+
+class Scheduler(unittest.TestCase):
+    def setUp(self):
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, CRONJOB_DIR=root, CRONJOB_AGENTS='agent-qa'))
+        self.enterContext(patch.dict(sys.modules))
+        sys.modules.pop('cronjob_manager', None)
+        import cronjob_manager as cm
+        self.cm = cm
+        self.assertEqual(cm.BASE_DIR, Path(root))
+        self.task = cm.add_task('first', 'agent-qa', 'check')['task_id']
+
+    def test_read_failure(self):
+        queue = self.cm.TASKS_FILE
+        before = queue.read_bytes()
+        with patch('json.load', side_effect=OSError('read failed')):
+            with self.assertRaises(OSError):
+                self.cm.add_task('second', 'agent-qa', 'check')
+        self.assertEqual(queue.read_bytes(), before)
+        for content in (b'{', b'{}', b'\xff'):
+            queue.write_bytes(content)
+            with self.assertRaises(ValueError):
+                self.cm.add_task('second', 'agent-qa', 'check')
+            self.assertEqual(queue.read_bytes(), content)
+
+
 class Isolation(unittest.TestCase):
     def test_suite_preserves_queue(self):
         with tempfile.TemporaryDirectory() as root:
