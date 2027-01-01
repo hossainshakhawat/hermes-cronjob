@@ -9,6 +9,7 @@ import os
 import fcntl
 import uuid
 import logging
+from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional, Dict, List, Any
@@ -16,6 +17,7 @@ from typing import Optional, Dict, List, Any
 # Configuration
 BASE_DIR = Path('/opt/data/cronjob-manager')
 TASKS_FILE = BASE_DIR / 'tasks.json'
+LOCK_FILE = BASE_DIR / 'tasks.lock'
 LOGS_DIR = BASE_DIR / 'logs'
 BACKUPS_DIR = BASE_DIR / 'backups'
 HISTORY_DIR = BASE_DIR / 'history'
@@ -69,6 +71,18 @@ def _get_empty_queue() -> Dict[str, Any]:
             "last_execution": None
         }
     }
+
+
+@contextmanager
+def task_lock():
+    """Acquire exclusive lock for task operations."""
+    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOCK_FILE, 'w') as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 def load_tasks() -> Dict[str, Any]:
@@ -166,64 +180,65 @@ def add_task(name: str, agent: str, body: str, priority: int = 3,
     if not body or len(body) > 5000:
         return {"success": False, "error": "Body must be 1-5000 characters"}
     
-    data = load_tasks()
-    tasks = data["tasks"]
-    
-    # Check queue size limit
-    pending_count = len([t for t in tasks if t["status"] == "pending"])
-    if pending_count >= MAX_QUEUE_SIZE:
-        return {"success": False, "error": f"Queue full ({MAX_QUEUE_SIZE} pending tasks)"}
-    
-    # Check per-agent limit
-    agent_pending = len([t for t in tasks if t["agent"] == agent and t["status"] == "pending"])
-    if agent_pending >= MAX_TASKS_PER_AGENT:
-        return {"success": False, "error": f"Agent {agent} has max {MAX_TASKS_PER_AGENT} pending tasks"}
-    
-    # Check for duplicates (same name + agent)
-    for t in tasks:
-        if t["name"] == name and t["agent"] == agent:
-            if t["status"] == "pending":
-                return {"success": False, "error": "Duplicate task already pending"}
-            if t["status"] == "running":
-                return {"success": False, "error": "Same task is currently running"}
-            # Check cooldown for recently completed
-            if t["status"] == "completed" and t.get("completed_at"):
-                completed_time = datetime.fromisoformat(t["completed_at"].replace('Z', '+00:00'))
-                if datetime.now(timezone.utc) - completed_time < timedelta(hours=1):
-                    return {"success": False, "error": "Same task completed in last hour (cooldown)"}
-    
-    # Create new task
-    task_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc).isoformat()
-    
-    task = {
-        "id": task_id,
-        "name": name,
-        "agent": agent,
-        "priority": priority,
-        "body": body,
-        "added_at": now,
-        "status": "pending",
-        "retry_count": 0,
-        "max_retries": max_retries,
-        "started_at": None,
-        "completed_at": None,
-        "error_message": None,
-        "source": source
-    }
-    
-    tasks.append(task)
-    
-    if save_tasks(data):
-        # Calculate position in queue
-        pending = [t for t in tasks if t["status"] == "pending"]
-        pending.sort(key=lambda t: (t["priority"], t["added_at"]))
-        position = next((i+1 for i, t in enumerate(pending) if t["id"] == task_id), len(pending))
+    with task_lock():
+        data = load_tasks()
+        tasks = data["tasks"]
         
-        logger.info(f"Added task: {name} (id={task_id}, priority={priority}, agent={agent})")
-        return {"success": True, "task_id": task_id, "position": position}
-    else:
-        return {"success": False, "error": "Failed to save tasks"}
+        # Check queue size limit
+        pending_count = len([t for t in tasks if t["status"] == "pending"])
+        if pending_count >= MAX_QUEUE_SIZE:
+            return {"success": False, "error": f"Queue full ({MAX_QUEUE_SIZE} pending tasks)"}
+        
+        # Check per-agent limit
+        agent_pending = len([t for t in tasks if t["agent"] == agent and t["status"] == "pending"])
+        if agent_pending >= MAX_TASKS_PER_AGENT:
+            return {"success": False, "error": f"Agent {agent} has max {MAX_TASKS_PER_AGENT} pending tasks"}
+        
+        # Check for duplicates (same name + agent)
+        for t in tasks:
+            if t["name"] == name and t["agent"] == agent:
+                if t["status"] == "pending":
+                    return {"success": False, "error": "Duplicate task already pending"}
+                if t["status"] == "running":
+                    return {"success": False, "error": "Same task is currently running"}
+                # Check cooldown for recently completed
+                if t["status"] == "completed" and t.get("completed_at"):
+                    completed_time = datetime.fromisoformat(t["completed_at"].replace('Z', '+00:00'))
+                    if datetime.now(timezone.utc) - completed_time < timedelta(hours=1):
+                        return {"success": False, "error": "Same task completed in last hour (cooldown)"}
+        
+        # Create new task
+        task_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        
+        task = {
+            "id": task_id,
+            "name": name,
+            "agent": agent,
+            "priority": priority,
+            "body": body,
+            "added_at": now,
+            "status": "pending",
+            "retry_count": 0,
+            "max_retries": max_retries,
+            "started_at": None,
+            "completed_at": None,
+            "error_message": None,
+            "source": source
+        }
+        
+        tasks.append(task)
+        
+        if save_tasks(data):
+            # Calculate position in queue
+            pending = [t for t in tasks if t["status"] == "pending"]
+            pending.sort(key=lambda t: (t["priority"], t["added_at"]))
+            position = next((i+1 for i, t in enumerate(pending) if t["id"] == task_id), len(pending))
+            
+            logger.info(f"Added task: {name} (id={task_id}, priority={priority}, agent={agent})")
+            return {"success": True, "task_id": task_id, "position": position}
+        else:
+            return {"success": False, "error": "Failed to save tasks"}
 
 
 def remove_task(task_id: str) -> bool:
@@ -233,16 +248,17 @@ def remove_task(task_id: str) -> bool:
     Returns:
         True if task was removed, False if not found
     """
-    data = load_tasks()
-    original_count = len(data["tasks"])
-    data["tasks"] = [t for t in data["tasks"] if t["id"] != task_id]
-    
-    if len(data["tasks"]) < original_count:
-        if save_tasks(data):
-            logger.info(f"Removed task: {task_id}")
-            return True
-    
-    return False
+    with task_lock():
+        data = load_tasks()
+        original_count = len(data["tasks"])
+        data["tasks"] = [t for t in data["tasks"] if t["id"] != task_id]
+        
+        if len(data["tasks"]) < original_count:
+            if save_tasks(data):
+                logger.info(f"Removed task: {task_id}")
+                return True
+        
+        return False
 
 
 def update_task(task_id: str, **updates) -> bool:
@@ -266,21 +282,22 @@ def update_task(task_id: str, **updates) -> bool:
         if not isinstance(updates["priority"], int) or updates["priority"] < 1 or updates["priority"] > 5:
             return False
     
-    data = load_tasks()
-    
-    for task in data["tasks"]:
-        if task["id"] == task_id:
-            if task["status"] != "pending":
-                logger.warning(f"Cannot update non-pending task: {task_id} (status={task['status']})")
+    with task_lock():
+        data = load_tasks()
+        
+        for task in data["tasks"]:
+            if task["id"] == task_id:
+                if task["status"] != "pending":
+                    logger.warning(f"Cannot update non-pending task: {task_id} (status={task['status']})")
+                    return False
+                
+                task.update(updates)
+                if save_tasks(data):
+                    logger.info(f"Updated task {task_id}: {updates}")
+                    return True
                 return False
-            
-            task.update(updates)
-            if save_tasks(data):
-                logger.info(f"Updated task {task_id}: {updates}")
-                return True
-            return False
-    
-    return False
+        
+        return False
 
 
 def list_tasks(status: Optional[str] = None, agent: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -327,20 +344,21 @@ def mark_running(task_id: str) -> bool:
     Returns:
         True if task was marked running, False otherwise
     """
-    data = load_tasks()
-    
-    for task in data["tasks"]:
-        if task["id"] == task_id:
-            if task["status"] != "pending":
+    with task_lock():
+        data = load_tasks()
+        
+        for task in data["tasks"]:
+            if task["id"] == task_id:
+                if task["status"] != "pending":
+                    return False
+                task["status"] = "running"
+                task["started_at"] = datetime.now(timezone.utc).isoformat()
+                if save_tasks(data):
+                    logger.info(f"Task marked running: {task['name']} ({task_id})")
+                    return True
                 return False
-            task["status"] = "running"
-            task["started_at"] = datetime.now(timezone.utc).isoformat()
-            if save_tasks(data):
-                logger.info(f"Task marked running: {task['name']} ({task_id})")
-                return True
-            return False
-    
-    return False
+        
+        return False
 
 
 def mark_completed(task_id: str) -> bool:
@@ -350,32 +368,33 @@ def mark_completed(task_id: str) -> bool:
     Returns:
         True if task was completed, False otherwise
     """
-    data = load_tasks()
-    
-    for task in data["tasks"]:
-        if task["id"] == task_id:
-            task["status"] = "completed"
-            task["completed_at"] = datetime.now(timezone.utc).isoformat()
-            
-            # Update history
-            data["history"]["completed_today"] = data["history"].get("completed_today", 0) + 1
-            data["history"]["last_execution"] = task["completed_at"]
-            
-            # Archive to history file
-            _archive_task(task)
-            
-            # Remove from active queue
-            data["tasks"] = [t for t in data["tasks"] if t["id"] != task_id]
-            
-            if save_tasks(data):
-                logger.info(f"Task completed: {task['name']} ({task_id})")
-                return True
-            return False
-    
-    return False
+    with task_lock():
+        data = load_tasks()
+        
+        for task in data["tasks"]:
+            if task["id"] == task_id:
+                task["status"] = "completed"
+                task["completed_at"] = datetime.now(timezone.utc).isoformat()
+                
+                # Update history
+                data["history"]["completed_today"] = data["history"].get("completed_today", 0) + 1
+                data["history"]["last_execution"] = task["completed_at"]
+                
+                # Archive to history file
+                _archive_task(task)
+                
+                # Remove from active queue
+                data["tasks"] = [t for t in data["tasks"] if t["id"] != task_id]
+                
+                if save_tasks(data):
+                    logger.info(f"Task completed: {task['name']} ({task_id})")
+                    return True
+                return False
+        
+        return False
 
 
-def mark_failed(task_id: str, error: str) -> bool:
+def mark_failed(task_id: str, error: str = None) -> bool:
     """
     Mark a task as failed with retry logic.
     
@@ -385,37 +404,38 @@ def mark_failed(task_id: str, error: str) -> bool:
     Returns:
         True if task was updated, False otherwise
     """
-    data = load_tasks()
-    
-    for task in data["tasks"]:
-        if task["id"] == task_id:
-            task["retry_count"] = task.get("retry_count", 0) + 1
-            task["error_message"] = error
-            
-            if task["retry_count"] >= task.get("max_retries", DEFAULT_MAX_RETRIES):
-                # Max retries reached, mark as failed
-                task["status"] = "failed"
-                task["completed_at"] = datetime.now(timezone.utc).isoformat()
+    with task_lock():
+        data = load_tasks()
+        
+        for task in data["tasks"]:
+            if task["id"] == task_id:
+                task["retry_count"] = task.get("retry_count", 0) + 1
+                task["error_message"] = error
                 
-                data["history"]["failed_today"] = data["history"].get("failed_today", 0) + 1
-                data["history"]["last_execution"] = task["completed_at"]
+                if task["retry_count"] >= task.get("max_retries", DEFAULT_MAX_RETRIES):
+                    # Max retries reached, mark as failed
+                    task["status"] = "failed"
+                    task["completed_at"] = datetime.now(timezone.utc).isoformat()
+                    
+                    data["history"]["failed_today"] = data["history"].get("failed_today", 0) + 1
+                    data["history"]["last_execution"] = task["completed_at"]
+                    
+                    # Archive and remove
+                    _archive_task(task)
+                    data["tasks"] = [t for t in data["tasks"] if t["id"] != task_id]
+                    
+                    logger.warning(f"Task failed permanently: {task['name']} ({task_id}) - {error}")
+                else:
+                    # Re-queue with lower priority
+                    task["status"] = "pending"
+                    task["priority"] = min(task["priority"] + 1, 5)
+                    task["started_at"] = None
+                    
+                    logger.info(f"Task retry queued: {task['name']} ({task_id}) - attempt {task['retry_count']}")
                 
-                # Archive and remove
-                _archive_task(task)
-                data["tasks"] = [t for t in data["tasks"] if t["id"] != task_id]
-                
-                logger.warning(f"Task failed permanently: {task['name']} ({task_id}) - {error}")
-            else:
-                # Re-queue with lower priority
-                task["status"] = "pending"
-                task["priority"] = min(task["priority"] + 1, 5)
-                task["started_at"] = None
-                
-                logger.info(f"Task retry queued: {task['name']} ({task_id}) - attempt {task['retry_count']}")
-            
-            return save_tasks(data)
-    
-    return False
+                return save_tasks(data)
+        
+        return False
 
 
 def _archive_task(task: Dict[str, Any]) -> None:
@@ -448,44 +468,45 @@ def cleanup_stale_tasks(hours: int = TASK_TTL_HOURS) -> int:
     Returns:
         Number of tasks cleaned up
     """
-    data = load_tasks()
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
-    
-    def is_stale(task):
-        if task["status"] != "pending":
-            return False
-        try:
-            # Parse added_at, handling both formats (with/without Z)
-            added_str = task["added_at"]
-            if added_str.endswith('Z'):
-                added_str = added_str[:-1] + '+00:00'
-            added_at = datetime.fromisoformat(added_str)
-            # Ensure timezone aware
-            if added_at.tzinfo is None:
-                added_at = added_at.replace(tzinfo=timezone.utc)
-            return added_at < cutoff
-        except Exception:
-            return False
-    
-    original_count = len(data["tasks"])
-    stale_tasks = [t for t in data["tasks"] if is_stale(t)]
-    
-    # Archive stale tasks before removal
-    stale_ids = {t["id"] for t in stale_tasks}
-    for task in stale_tasks:
-        task["status"] = "expired"
-        task["error_message"] = f"Task expired after {hours} hours"
-        _archive_task(task)
-    
-    data["tasks"] = [t for t in data["tasks"] if t["id"] not in stale_ids]
-    
-    expired_count = original_count - len(data["tasks"])
-    
-    if expired_count > 0:
-        save_tasks(data)
-        logger.info(f"Cleaned up {expired_count} stale task(s) exceeding {hours}h TTL")
-    
-    return expired_count
+    with task_lock():
+        data = load_tasks()
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+        
+        def is_stale(task):
+            if task["status"] != "pending":
+                return False
+            try:
+                # Parse added_at, handling both formats (with/without Z)
+                added_str = task["added_at"]
+                if added_str.endswith('Z'):
+                    added_str = added_str[:-1] + '+00:00'
+                added_at = datetime.fromisoformat(added_str)
+                # Ensure timezone aware
+                if added_at.tzinfo is None:
+                    added_at = added_at.replace(tzinfo=timezone.utc)
+                return added_at < cutoff
+            except Exception:
+                return False
+        
+        original_count = len(data["tasks"])
+        stale_tasks = [t for t in data["tasks"] if is_stale(t)]
+        
+        # Archive stale tasks before removal
+        stale_ids = {t["id"] for t in stale_tasks}
+        for task in stale_tasks:
+            task["status"] = "expired"
+            task["error_message"] = f"Task expired after {hours} hours"
+            _archive_task(task)
+        
+        data["tasks"] = [t for t in data["tasks"] if t["id"] not in stale_ids]
+        
+        expired_count = original_count - len(data["tasks"])
+        
+        if expired_count > 0:
+            save_tasks(data)
+            logger.info(f"Cleaned up {expired_count} stale task(s) exceeding {hours}h TTL")
+        
+        return expired_count
 
 
 def get_queue_status() -> Dict[str, Any]:

@@ -28,10 +28,10 @@ python cronjob_manager.py --help
 from cronjob_manager import add_task, list_tasks, run_scheduler
 
 # Add a task
-task = add_task(
-    agent_id="agent-developer-1",
-    task_type="code_review",
-    payload={"pr_number": 42, "repo": "myapp"},
+result = add_task(
+    name="Review PR #42",
+    agent="agent-developer-1",
+    body="Review and approve PR #42 in myapp repo",
     priority=2  # High priority
 )
 
@@ -42,31 +42,20 @@ tasks = list_tasks()
 run_scheduler()
 ```
 
-## CLI Usage
+## Usage
 
 ```bash
-# Add a task
-python cronjob_manager.py add \
-  --agent agent-developer-1 \
-  --type code_review \
-  --payload '{"pr": 42}' \
-  --priority 2
-
-# List all tasks
-python cronjob_manager.py list
-
-# List tasks for specific agent
-python cronjob_manager.py list --agent agent-qa
-
-# Process next task
-python cronjob_manager.py process
+# Run the scheduler directly
+python cronjob_manager.py
 
 # Get queue status
 python queue_status.py
 
-# Clean expired tasks
-python cronjob_manager.py cleanup
+# Run tests
+python test_cronjob_manager.py
 ```
+
+Note: The module is designed to be imported and used programmatically. See API Reference below.
 
 ## Priority Levels
 
@@ -84,64 +73,86 @@ Tasks at higher priority (lower number) are processed first. Failed tasks are re
 
 ### Core Functions
 
-#### `add_task(agent_id, task_type, payload, priority=3, max_retries=3)`
+#### `add_task(name, agent, body, priority=3, max_retries=3, source=None)`
 Add a new task to the queue.
 
 **Parameters:**
-- `agent_id` (str): Target agent (e.g., "agent-developer-1")
-- `task_type` (str): Task type identifier
-- `payload` (dict): Task data
+- `name` (str): Human-readable task name (max 100 chars)
+- `agent` (str): Target agent (e.g., "agent-developer-1")
+- `body` (str): Full task instructions (max 5000 chars)
 - `priority` (int, optional): 1-5, default 3
 - `max_retries` (int, optional): Max retry attempts, default 3
+- `source` (str, optional): What triggered this task
 
-**Returns:** Task dict with `id`, `status`, timestamps
+**Returns:** `{"success": True, "task_id": "uuid", "position": int}` or `{"success": False, "error": "reason"}`
 
-#### `list_tasks(agent_id=None, status=None, priority=None)`
+#### `list_tasks(status=None, agent=None)`
 Query tasks with optional filters.
 
 **Parameters:**
-- `agent_id` (str, optional): Filter by agent
-- `status` (str, optional): "pending", "processing", "completed", "failed"
-- `priority` (int, optional): Filter by priority level
+- `status` (str, optional): "pending", "running", "completed", "failed"
+- `agent` (str, optional): Filter by agent
 
-**Returns:** List of task dicts
+**Returns:** List of task dicts sorted by priority then added_at
 
-#### `get_task(task_id)`
-Get a specific task by ID.
+#### `remove_task(task_id)`
+Remove a task from the queue by ID.
 
-#### `update_task_status(task_id, status, result=None, error=None)`
-Update task status after processing.
+**Returns:** True if removed, False if not found
 
-#### `get_next_task(agent_id=None)`
+#### `update_task(task_id, **updates)`
+Update an existing pending task. Allowed fields: priority, body, max_retries.
+
+**Returns:** True if updated, False otherwise
+
+#### `get_next_task()`
 Get the highest-priority pending task.
 
-#### `run_scheduler()`
-Process the next available task.
+**Returns:** Task dict or None if no pending tasks
 
-#### `cleanup_expired_tasks()`
-Remove tasks older than 48 hours (TTL).
+#### `mark_running(task_id)`
+Mark a task as running (sets started_at timestamp).
 
-### Queue Management
+**Returns:** True if marked, False otherwise
 
-#### `get_queue_stats()`
-Returns queue statistics:
+#### `mark_completed(task_id)`
+Mark a task as completed (archives and removes from queue).
+
+**Returns:** True if completed, False otherwise
+
+#### `mark_failed(task_id, error=None)`
+Mark a task as failed. Retries with priority demotion if under max_retries.
+
+**Returns:** True if updated, False otherwise
+
+#### `cleanup_stale_tasks(hours=48)`
+Remove pending tasks older than specified hours (TTL enforcement).
+
+**Returns:** Number of tasks cleaned up
+
+#### `get_queue_status()`
+Get overall queue statistics.
+
+**Returns:**
 ```python
 {
-    "total": 15,
-    "pending": 10,
-    "processing": 2,
-    "completed": 2,
-    "failed": 1,
-    "by_priority": {1: 2, 2: 5, 3: 8},
-    "by_agent": {"agent-developer-1": 5, ...}
+    "stats": {
+        "pending": 10,
+        "running": 1,
+        "completed_today": 5,
+        "failed_today": 1,
+        "queue_health": "healthy"
+    },
+    "by_priority": {"1_critical": 2, "2_high": 3, ...},
+    "by_agent": {"agent-developer-1": 5, ...},
+    "total_tasks": 11
 }
 ```
 
-#### `cancel_task(task_id)`
-Cancel a pending task.
+#### `run_scheduler()`
+Main scheduler - picks and executes the next task.
 
-#### `retry_task(task_id)`
-Manually retry a failed task.
+**Returns:** Execution result dictionary
 
 ## Valid Agents
 
@@ -181,11 +192,13 @@ DEFAULT_MAX_RETRIES = 3   # Retry attempts
 
 ## Error Handling
 
-- **QueueFullError** - Queue at capacity (100 tasks)
-- **AgentLimitError** - Agent has 10 pending tasks
-- **InvalidAgentError** - Unknown agent ID
-- **TaskNotFoundError** - Task ID doesn't exist
-- **InvalidPriorityError** - Priority not 1-5
+Functions return error information in their response:
+
+- **Queue full** - `{"success": False, "error": "Queue full (100 pending tasks)"}`
+- **Agent limit** - `{"success": False, "error": "Agent X has max 10 pending tasks"}`
+- **Invalid agent** - `{"success": False, "error": "Invalid agent..."}`
+- **Duplicate task** - `{"success": False, "error": "Duplicate task already pending"}`
+- **Invalid priority** - `{"success": False, "error": "Priority must be 1-5"}`
 
 ## Testing
 
@@ -201,13 +214,18 @@ python -m pytest test_cronjob_manager.py --cov=cronjob_manager
 
 ## Concurrency Safety
 
-The manager uses two key mechanisms for safe concurrent access:
+The manager uses three key mechanisms for safe concurrent access:
 
-1. **File Locking (`fcntl.flock`)**
+1. **Task Lock (`task_lock()` context manager)**
+   - Exclusive lock around entire read-modify-write cycles
+   - Prevents race conditions in concurrent operations
+   - Uses `fcntl.flock` with a separate lock file
+
+2. **File Locking (`fcntl.flock`)**
    - Shared locks for reads (multiple readers OK)
    - Exclusive locks for writes (single writer)
 
-2. **Atomic Writes**
+3. **Atomic Writes**
    - Write to temp file first
    - Rename to target (atomic on POSIX)
    - Prevents partial writes on crash

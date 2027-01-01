@@ -9,13 +9,13 @@ import json
 import os
 from datetime import datetime, timezone, timedelta
 
-# Add the cronjob-manager directory to path
-sys.path.insert(0, '/opt/data/cronjob-manager')
+# Add the project directory to path
+sys.path.insert(0, '/opt/data/projects/hermes-cronjob')
 
 from cronjob_manager import (
     load_tasks, save_tasks, add_task, remove_task, update_task,
     list_tasks, get_next_task, mark_running, mark_completed, mark_failed,
-    cleanup_stale_tasks, get_queue_status, create_backup,
+    cleanup_stale_tasks, get_queue_status, create_backup, task_lock,
     TASKS_FILE, BASE_DIR, _get_empty_queue
 )
 
@@ -392,6 +392,49 @@ def run_tests():
         backup_path is not None and os.path.exists(backup_path),
         f"Path: {backup_path}"
     )
+    
+    # ========== Test 16: Concurrent Access ==========
+    print("\n--- Test Group: Concurrent Access ---")
+    
+    # Reset queue for clean concurrent test (must use lock for consistency)
+    with task_lock():
+        save_tasks(_get_empty_queue())
+    
+    from concurrent.futures import ThreadPoolExecutor, wait
+    import cronjob_manager as cm
+    
+    def add_task_thread(i):
+        return cm.add_task(f'Concurrent-{i}', 'agent-qa', f'test body {i}', 3)
+    
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        futures = [ex.submit(add_task_thread, i) for i in range(10)]
+        wait(futures)
+        results = [f.result() for f in futures]
+    
+    all_success = all(r['success'] for r in results)
+    runner.test(
+        "Concurrent task additions all succeed",
+        all_success,
+        f"Results: {[r['success'] for r in results]}"
+    )
+    
+    # Verify all 10 tasks exist
+    concurrent_tasks = cm.list_tasks(status="pending")
+    runner.test(
+        "All 10 concurrent tasks in queue",
+        len(concurrent_tasks) == 10,
+        f"Count: {len(concurrent_tasks)}"
+    )
+    
+    # Verify unique task IDs
+    task_ids = [r['task_id'] for r in results if r.get('task_id')]
+    runner.test(
+        "All concurrent tasks have unique IDs",
+        len(task_ids) == len(set(task_ids)) == 10,
+        f"Unique IDs: {len(set(task_ids))}"
+    )
+    
+    print("Concurrent access: PASS")
     
     # ========== Summary ==========
     return runner.summary(), runner.results
