@@ -20,6 +20,19 @@ class Scheduler(unittest.TestCase):
         self.assertEqual(cm.BASE_DIR, Path(root))
         self.task = cm.add_task('first', 'agent-qa', 'check')['task_id']
 
+    def test_cooldown_after_removal(self):
+        from datetime import timedelta
+        self.assertTrue(self.cm.mark_completed(self.task))
+        self.assertEqual(self.cm.list_tasks(), [])
+        self.assertFalse(self.cm.add_task('first', 'agent-qa', 'check')['success'])
+        record = self.cm.load_tasks()['history']['recent'][0]
+        end = self.cm.datetime.fromisoformat(record['completed_at']) + timedelta(hours=1)
+        with patch.object(self.cm, 'datetime', wraps=self.cm.datetime) as clock:
+            clock.now.return_value = end - timedelta(microseconds=1)
+            self.assertFalse(self.cm.add_task('first', 'agent-qa', 'check')['success'])
+            clock.now.return_value = end
+            self.assertTrue(self.cm.add_task('first', 'agent-qa', 'check')['success'])
+
     def test_update_log(self):
         with self.assertLogs(self.cm.logger) as logs:
             self.assertTrue(self.cm.update_task(self.task, body='redact'))

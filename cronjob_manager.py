@@ -152,6 +152,12 @@ def save_tasks(data: Dict[str, Any]) -> bool:
         return False
 
 
+def _recent(data):
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+    return [entry for entry in data['history'].get('recent', [])
+            if datetime.fromisoformat(entry['completed_at']) > cutoff]
+
+
 def add_task(name: str, agent: str, body: str, priority: int = 3, 
              max_retries: int = DEFAULT_MAX_RETRIES, source: str = "manual") -> Dict[str, Any]:
     """
@@ -211,6 +217,9 @@ def add_task(name: str, agent: str, body: str, priority: int = 3,
                     if datetime.now(timezone.utc) - completed_time < timedelta(hours=1):
                         return {"success": False, "error": "Same task completed in last hour (cooldown)"}
         
+        if any(t['name'] == name and t['agent'] == agent for t in _recent(data)):
+            return {'success': False, 'error': 'Same task completed in last hour (cooldown)'}
+
         # Create new task
         task_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
@@ -384,6 +393,9 @@ def mark_completed(task_id: str) -> bool:
                 data["history"]["completed_today"] = data["history"].get("completed_today", 0) + 1
                 data["history"]["last_execution"] = task["completed_at"]
                 
+                data['history']['recent'] = _recent(data) + [
+                    {key: task[key] for key in ('name', 'agent', 'completed_at')}
+                ]
                 # Archive to history file
                 _archive_task(task)
                 
