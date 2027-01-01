@@ -20,6 +20,16 @@ class Scheduler(unittest.TestCase):
         self.assertEqual(cm.BASE_DIR, Path(root))
         self.task = cm.add_task('first', 'agent-qa', 'check')['task_id']
 
+    def test_single_claim_and_manual_recovery(self):
+        from concurrent.futures import ThreadPoolExecutor
+        cm = self.cm
+        ids = [self.task] + [cm.add_task(str(i), 'agent-qa', 'check')['task_id'] for i in range(9)]
+        with ThreadPoolExecutor(10) as pool:
+            self.assertEqual(sum(pool.map(cm.mark_running, ids)), 1)
+        running, = cm.list_tasks('running')
+        self.assertTrue(cm.mark_failed(running['id'], 'confirmed interrupted'))
+        self.assertTrue(cm.mark_running(cm.get_next_task()['id']))
+
     def test_completion_write_fails(self):
         cm = self.cm
         save = cm.save_tasks

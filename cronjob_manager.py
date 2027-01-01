@@ -359,7 +359,9 @@ def mark_running(task_id: str) -> bool:
     """
     with task_lock():
         data = load_tasks()
-        
+        if any(item['status'] == 'running' for item in data['tasks']):
+            return False
+
         for task in data["tasks"]:
             if task["id"] == task_id:
                 if task["status"] != "pending":

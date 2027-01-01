@@ -152,6 +152,13 @@ Get overall queue statistics.
 #### `run_scheduler()`
 Main scheduler - picks and executes the next task.
 
+Only one claim can run at a time. If a worker disappears, pause dispatch and
+inspect `list_tasks(status="running")`. Confirm the worker has stopped and
+check its output before clearing the claim. For completed work, call
+`mark_completed(task_id)`; for confirmed interrupted work safe to retry, call
+`mark_failed(task_id, "interrupted")` (normal retry limits apply). Verify the
+change before resuming. Do not retry an uncertain outcome based on age alone.
+
 **Returns:** Execution result dictionary
 
 ## Valid Agents
