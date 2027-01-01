@@ -38,19 +38,38 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Valid agents
-VALID_AGENTS = [
-    "agent-qa",
-    "agent-developer-1",
-    "agent-developer-2",
-    "agent-developer-3",
-    "agent-designer",
-    "agent-reviewer-1",
-    "agent-reviewer-2",
-    "agent-ios",
-    "agent-video",
-    "agent-voice"
+# Default agents - can be overridden via CRONJOB_AGENTS env var or agents.json
+DEFAULT_AGENTS = [
+    'agent-designer',
+    'agent-developer-1',
+    'agent-developer-2', 
+    'agent-developer-3',
+    'agent-qa',
+    'agent-video-voice',
+    'agent-reviewer',
+    'agent-reviewer-2',
+    'agent-ios-developer'
 ]
+
+def get_valid_agents():
+    """Get valid agents from env var, config file, or defaults."""
+    # 1. Check environment variable (comma-separated)
+    env_agents = os.environ.get('CRONJOB_AGENTS')
+    if env_agents:
+        return [a.strip() for a in env_agents.split(',') if a.strip()]
+    
+    # 2. Check config file
+    agents_file = BASE_DIR / 'agents.json'
+    if agents_file.exists():
+        with open(agents_file) as f:
+            config = json.load(f)
+            if 'agents' in config:
+                return config['agents']
+    
+    # 3. Fall back to defaults
+    return DEFAULT_AGENTS
+
+VALID_AGENTS = get_valid_agents()
 
 # Queue limits
 MAX_QUEUE_SIZE = 100

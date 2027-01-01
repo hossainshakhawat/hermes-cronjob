@@ -1,0 +1,13 @@
+{
+  "agents": [
+    "agent-designer",
+    "agent-developer-1",
+    "agent-developer-2",
+    "agent-developer-3",
+    "agent-qa",
+    "agent-video-voice",
+    "agent-reviewer",
+    "agent-reviewer-2",
+    "agent-ios-developer"
+  ]
+}

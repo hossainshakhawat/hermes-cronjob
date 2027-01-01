@@ -170,8 +170,9 @@ Main scheduler - picks and executes the next task.
 hermes-cronjob/
 ├── cronjob_manager.py      # Main module with full API
 ├── queue_status.py         # CLI status helper
-├── test_cronjob_manager.py # Test suite (33 tests)
+├── test_cronjob_manager.py # Test suite (36 tests)
 ├── tasks.json.template     # Queue template
+├── agents.json.template    # Agent configuration template
 ├── requirements.txt        # Dependencies (stdlib only)
 ├── logs/                   # Log files
 │   └── manager.log
@@ -180,6 +181,21 @@ hermes-cronjob/
 ```
 
 ## Configuration
+
+### Custom Agents
+
+Agents can be configured in three ways (in order of precedence):
+
+1. **Environment variable:**
+   ```bash
+   export CRONJOB_AGENTS="agent-custom-1,agent-custom-2"
+   ```
+
+2. **Config file:** Copy `agents.json.template` to `agents.json` and edit.
+
+3. **Defaults:** Built-in agent list used if no config found.
+
+### Queue Settings
 
 Default settings in `cronjob_manager.py`:
 
@@ -209,7 +225,7 @@ python -m pytest test_cronjob_manager.py -v
 # Run with coverage
 python -m pytest test_cronjob_manager.py --cov=cronjob_manager
 
-# 33/33 tests passing
+# 36/36 tests passing
 ```
 
 ## Concurrency Safety
