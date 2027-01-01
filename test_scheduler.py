@@ -20,6 +20,12 @@ class Scheduler(unittest.TestCase):
         self.assertEqual(cm.BASE_DIR, Path(root))
         self.task = cm.add_task('first', 'agent-qa', 'check')['task_id']
 
+    def test_live_roles(self):
+        os.environ['CRONJOB_AGENTS'] = 'new'
+        self.assertFalse(self.cm.add_task('second', 'agent-qa', 'check')['success'])
+        self.assertTrue(self.cm.add_task('second', 'new', 'check')['success'])
+        self.assertEqual(self.cm.get_queue_status()['by_agent'], {'new': 1})
+
     def test_flags_do_not_dispatch(self):
         before = self.cm.TASKS_FILE.read_bytes()
         os.environ['PATH'] = str(self.cm.BASE_DIR)

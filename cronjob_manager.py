@@ -69,7 +69,6 @@ def get_valid_agents():
     # 3. Fall back to defaults
     return DEFAULT_AGENTS
 
-VALID_AGENTS = get_valid_agents()
 
 # Queue limits
 MAX_QUEUE_SIZE = 100
@@ -175,8 +174,9 @@ def add_task(name: str, agent: str, body: str, priority: int = 3,
     if not name or len(name) > 100:
         return {"success": False, "error": "Name must be 1-100 characters"}
     
-    if agent not in VALID_AGENTS:
-        return {"success": False, "error": f"Invalid agent. Must be one of: {VALID_AGENTS}"}
+    roles = get_valid_agents()
+    if agent not in roles:
+        return {"success": False, "error": f"Invalid agent. Must be one of: {roles}"}
     
     if not isinstance(priority, int) or priority < 1 or priority > 5:
         return {"success": False, "error": "Priority must be 1-5"}
@@ -541,7 +541,7 @@ def get_queue_status() -> Dict[str, Any]:
     
     # Count by agent
     agent_counts = {}
-    for agent in VALID_AGENTS:
+    for agent in get_valid_agents():
         count = len([t for t in tasks if t["agent"] == agent and t["status"] == "pending"])
         if count > 0:
             agent_counts[agent] = count
