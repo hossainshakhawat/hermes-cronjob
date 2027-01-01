@@ -20,6 +20,14 @@ class Scheduler(unittest.TestCase):
         self.assertEqual(cm.BASE_DIR, Path(root))
         self.task = cm.add_task('first', 'agent-qa', 'check')['task_id']
 
+    def test_flags_do_not_dispatch(self):
+        before = self.cm.TASKS_FILE.read_bytes()
+        os.environ['PATH'] = str(self.cm.BASE_DIR)
+        for flag, code in [('--help', 0), ('--unknown', 2)]:
+            result = subprocess.run([sys.executable, self.cm.__file__, flag], capture_output=True)
+            self.assertEqual(result.returncode, code)
+            self.assertEqual(self.cm.TASKS_FILE.read_bytes(), before)
+
     def test_missing_executable(self):
         os.environ['PATH'] = str(self.cm.BASE_DIR)
         self.assertFalse(self.cm.run_scheduler()['success'])

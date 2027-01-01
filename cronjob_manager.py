@@ -655,6 +655,9 @@ def create_backup() -> Optional[str]:
 
 
 if __name__ == "__main__":
-    # When run directly, execute the scheduler
+    import argparse
+
+    argparse.ArgumentParser(description='Run one queued task').parse_args()
     result = run_scheduler()
     print(json.dumps(result, indent=2))
+    raise SystemExit(0 if result['success'] else 1)
