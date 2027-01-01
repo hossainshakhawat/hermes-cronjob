@@ -20,6 +20,21 @@ class Scheduler(unittest.TestCase):
         self.assertEqual(cm.BASE_DIR, Path(root))
         self.task = cm.add_task('first', 'agent-qa', 'check')['task_id']
 
+    def test_completion_write_fails(self):
+        cm = self.cm
+        save = cm.save_tasks
+        def fail_completion(data):
+            return save(data) if data['tasks'] else False
+
+        with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0)) as launch:
+            with patch.object(cm, 'save_tasks', side_effect=fail_completion):
+                result = cm.run_scheduler()
+            self.assertFalse(result['success'])
+            self.assertIn('persist', result['error'])
+            self.assertEqual(cm.list_tasks('running')[0]['id'], self.task)
+            cm.run_scheduler()
+            launch.assert_called_once()
+
     def test_cooldown_after_removal(self):
         from datetime import timedelta
         self.assertTrue(self.cm.mark_completed(self.task))

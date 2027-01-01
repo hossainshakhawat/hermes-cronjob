@@ -617,9 +617,15 @@ def run_scheduler() -> Dict[str, Any]:
             text=True,
             timeout=3600  # 1 hour max
         )
-        
+    except subprocess.TimeoutExpired:
+        error_msg = 'Task timed out after 1 hour'
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        error_msg = str(exc)
+    else:
         if result.returncode == 0:
-            mark_completed(task["id"])
+            if not mark_completed(task['id']):
+                return {'success': False, 'task_id': task['id'],
+                        'error': 'Could not persist completion; reconcile before retrying'}
             logger.info(f"Task completed successfully: {task['name']}")
             return {
                 "success": True,
@@ -627,25 +633,11 @@ def run_scheduler() -> Dict[str, Any]:
                 "task_name": task["name"],
                 "output": result.stdout[:1000] if result.stdout else None
             }
-        else:
-            error_msg = result.stderr[:500] if result.stderr else "Unknown error"
-            mark_failed(task["id"], error_msg)
-            return {
-                "success": False,
-                "task_id": task["id"],
-                "task_name": task["name"],
-                "error": error_msg
-            }
-    
-    except subprocess.TimeoutExpired:
-        error_msg = "Task timed out after 1 hour"
-        mark_failed(task["id"], error_msg)
-        return {"success": False, "task_id": task["id"], "error": error_msg}
-    
-    except Exception as e:
-        error_msg = str(e)
-        mark_failed(task["id"], error_msg)
-        return {"success": False, "task_id": task["id"], "error": error_msg}
+        error_msg = result.stderr[:500] if result.stderr else 'Unknown error'
+
+    if not mark_failed(task['id'], error_msg):
+        error_msg = 'Could not persist failure: ' + error_msg
+    return {'success': False, 'task_id': task['id'], 'task_name': task['name'], 'error': error_msg}
 
 
 def create_backup() -> Optional[str]:
