@@ -612,9 +612,11 @@ def run_scheduler() -> Dict[str, Any]:
     
     # Execute the task
     try:
-        # Use hermes CLI with subagent flag
+        query = f"Act in the role {task['agent']}.\n\n{task['body']}"
         result = subprocess.run(
-            ["hermes", "chat", "--subagent", task["agent"], "--prompt", task["body"]],
+            ['hermes', 'chat', '--oneshot', '-q', query],
+            stdin=subprocess.DEVNULL,
+            check=False,
             capture_output=True,
             text=True,
             timeout=3600  # 1 hour max

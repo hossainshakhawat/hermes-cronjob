@@ -152,6 +152,10 @@ Get overall queue statistics.
 #### `run_scheduler()`
 Main scheduler - picks and executes the next task.
 
+Dispatch uses `hermes chat --oneshot -q` with the target role and instructions
+in one query. Roles are instructions, not separate profiles or permission
+boundaries. Only enqueue trusted work.
+
 Only one claim can run at a time. If a worker disappears, pause dispatch and
 inspect `list_tasks(status="running")`. Confirm the worker has stopped and
 check its output before clearing the claim. For completed work, call
@@ -226,13 +230,9 @@ Functions return error information in their response:
 ## Testing
 
 ```bash
-# Run all tests
-python -m pytest test_cronjob_manager.py -v
-
-# Run with coverage
-python -m pytest test_cronjob_manager.py --cov=cronjob_manager
-
-# 36/36 tests passing
+# Run both offline suites (Python 3.11+)
+python test_cronjob_manager.py
+python -m unittest test_scheduler
 ```
 
 ## Concurrency Safety
