@@ -20,6 +20,11 @@ class Scheduler(unittest.TestCase):
         self.assertEqual(cm.BASE_DIR, Path(root))
         self.task = cm.add_task('first', 'agent-qa', 'check')['task_id']
 
+    def test_missing_executable(self):
+        os.environ['PATH'] = str(self.cm.BASE_DIR)
+        self.assertFalse(self.cm.run_scheduler()['success'])
+        self.assertEqual(self.cm.get_next_task()['id'], self.task)
+
     def test_read_failure(self):
         queue = self.cm.TASKS_FILE
         before = queue.read_bytes()

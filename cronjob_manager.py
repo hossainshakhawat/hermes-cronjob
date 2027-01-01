@@ -630,17 +630,6 @@ def run_scheduler() -> Dict[str, Any]:
         mark_failed(task["id"], error_msg)
         return {"success": False, "task_id": task["id"], "error": error_msg}
     
-    except FileNotFoundError:
-        # hermes CLI not found - for testing, simulate success
-        logger.warning("hermes CLI not found - simulating execution")
-        mark_completed(task["id"])
-        return {
-            "success": True,
-            "task_id": task["id"],
-            "task_name": task["name"],
-            "simulated": True
-        }
-    
     except Exception as e:
         error_msg = str(e)
         mark_failed(task["id"], error_msg)
