@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 # Default agents - can be overridden via CRONJOB_AGENTS env var or agents.json
 DEFAULT_AGENTS = [
+    'agent-jira',
     'agent-designer',
     'agent-developer-1',
     'agent-developer-2', 
