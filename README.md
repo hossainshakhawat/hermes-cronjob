@@ -12,15 +12,158 @@ A single-queue task management system designed to replace multiple individual cr
 - **Queue Limits** - Max 100 tasks total, 10 per agent
 - **No Dependencies** - Uses only Python standard library
 
-## Installation
+## Step-by-Step Deployment Guide
+
+### Step 1: Clone the Repository
 
 ```bash
 git clone https://github.com/hossainshakhawat/hermes-cronjob.git
 cd hermes-cronjob
-
-# No pip install needed - stdlib only
-python cronjob_manager.py --help
 ```
+
+### Step 2: Verify Installation
+
+```bash
+# Run tests to verify everything works
+python test_cronjob_manager.py
+# Expected: 36/36 tests pass
+
+python -m unittest test_scheduler
+# Expected: 10/10 tests pass
+```
+
+### Step 3: Initialize the Queue
+
+```bash
+# Create tasks.json from template
+cp tasks.json.template tasks.json
+
+# Verify queue is empty
+python queue_status.py
+```
+
+### Step 4: Configure Agents (Optional)
+
+Skip this step to use default agents. For custom agents:
+
+```bash
+# Option A: Environment variable
+export CRONJOB_AGENTS="agent-custom-1,agent-custom-2"
+
+# Option B: Config file
+cp agents.json.template agents.json
+# Edit agents.json with your agent list
+```
+
+### Step 5: Pause Existing Cron Jobs
+
+If migrating from individual cron jobs, pause them first:
+
+```bash
+hermes cron pause "Idle task pickup: Designer Agent"
+hermes cron pause "Idle task pickup: Developer-1 Agent"
+hermes cron pause "Idle task pickup: QA Agent"
+hermes cron pause "Jira PR merge watcher (KAN)"
+# ... pause all agent cron jobs
+```
+
+### Step 6: Seed the Queue with Recurring Tasks
+
+```bash
+# List available task templates
+python task_templates.py list
+
+# Add all recurring tasks to the queue
+python task_templates.py seed
+
+# Or seed tasks for a specific agent
+python task_templates.py seed-agent --agent agent-qa
+```
+
+### Step 7: Verify Queue Status
+
+```bash
+python queue_status.py
+```
+
+Expected output:
+```
+============================================================
+  CRONJOB MANAGER - QUEUE STATUS
+============================================================
+
+📊 Queue Health: HEALTHY
+   Pending tasks:  14
+   Running tasks:  0
+
+📌 By Priority:
+   🔴 Critical: 1
+   🟠 High: 2
+   🟡 Normal: 2
+   🟢 Low: 7
+   ⚪ Background: 2
+============================================================
+```
+
+### Step 8: Create Hermes Cron Job
+
+Create a single hourly cron job to run the scheduler:
+
+```bash
+hermes cron create \
+  --name "CronJob Manager Scheduler" \
+  --schedule "0 * * * *" \
+  --prompt "Run the CronJob Manager scheduler:
+1. cd /opt/data/hermes-cronjob
+2. python3 -c 'import cronjob_manager as cm; result = cm.run_scheduler(); print(result)'
+3. Report what task was executed
+4. If queue is empty, run: python3 task_templates.py seed"
+```
+
+### Step 9: Monitor the System
+
+```bash
+# Check queue status anytime
+python queue_status.py
+
+# View logs
+tail -f logs/manager.log
+
+# List all tasks
+python -c "import cronjob_manager as cm; print(cm.list_tasks())"
+
+# Check cron job status
+hermes cron list
+```
+
+### Step 10: Manual Operations (When Needed)
+
+```python
+import cronjob_manager as cm
+
+# Add a one-off task
+cm.add_task(
+    name="Urgent fix needed",
+    agent="agent-developer-1",
+    body="Fix the login bug in production",
+    priority=1  # Critical
+)
+
+# Remove a task
+cm.remove_task("task-uuid-here")
+
+# Mark stuck task as failed
+cm.mark_failed("task-uuid", error="Worker timeout")
+
+# Clean up old tasks
+cm.cleanup_stale_tasks(hours=48)
+
+# Re-seed recurring tasks
+from task_templates import seed_queue
+seed_queue()
+```
+
+---
 
 ## Quick Start
 
@@ -68,6 +211,74 @@ Note: The module is designed to be imported and used programmatically. See API R
 | 5 | Background | Runs when idle |
 
 Tasks at higher priority (lower number) are processed first. Failed tasks are retried with priority demotion (e.g., P2 → P3 on first failure).
+
+## Valid Agents
+
+The following agents are configured by default:
+
+| Agent | Purpose |
+|-------|--------|
+| `agent-jira` | Jira housekeeping, idle task monitoring |
+| `agent-designer` | Design work |
+| `agent-developer-1` | Development |
+| `agent-developer-2` | Development |
+| `agent-developer-3` | Development |
+| `agent-qa` | Quality assurance, testing |
+| `agent-video-voice` | Video and voice/audio tasks |
+| `agent-reviewer-1` | Code review |
+| `agent-reviewer-2` | Code review |
+
+Custom agents can be configured via environment variable or config file (see Configuration section).
+
+## Task Templates
+
+The `task_templates.py` module defines recurring tasks for each agent.
+
+### Available Templates (14 total)
+
+| Priority | Task | Agent |
+|----------|------|-------|
+| P1 Critical | Jira Idle Task Monitor | agent-jira |
+| P2 High | PR Merge Watcher | agent-qa |
+| P2 High | PR Developer Follow-up | agent-developer-1 |
+| P3 Normal | QA Test PRs with QA Tickets | agent-qa |
+| P3 Normal | PR Fan-out | agent-qa |
+| P4 Low | Designer Idle Pickup | agent-designer |
+| P4 Low | Developer-1/2/3 Idle Pickup | agent-developer-* |
+| P4 Low | QA Idle Pickup | agent-qa |
+| P4 Low | Video/Voice Idle Pickup | agent-video-voice |
+| P4 Low | Reviewer-1/2 Idle Pickup | agent-reviewer-* |
+| P5 Background | Queue Cleanup | agent-qa |
+| P5 Background | Daily Backup | agent-qa |
+
+### Template Commands
+
+```bash
+# List all templates
+python task_templates.py list
+
+# Seed queue with all recurring tasks
+python task_templates.py seed
+
+# Seed tasks for specific agent
+python task_templates.py seed-agent --agent agent-developer-1
+
+# Force re-add (creates duplicates)
+python task_templates.py seed --force
+```
+
+### Programmatic Usage
+
+```python
+from task_templates import seed_queue, seed_agent, list_templates
+
+# Add all recurring tasks (skips existing)
+result = seed_queue()
+print(f"Added {result['added_count']} tasks")
+
+# Add tasks for one agent
+result = seed_agent('agent-qa')
+```
 
 ## API Reference
 
@@ -165,24 +376,6 @@ change before resuming. Do not retry an uncertain outcome based on age alone.
 
 **Returns:** Execution result dictionary
 
-## Valid Agents
-
-The following agents are configured by default:
-
-| Agent | Purpose |
-|-------|--------|
-| `agent-jira` | Jira housekeeping, idle task monitoring |
-| `agent-designer` | Design work |
-| `agent-developer-1` | Development |
-| `agent-developer-2` | Development |
-| `agent-developer-3` | Development |
-| `agent-qa` | Quality assurance, testing |
-| `agent-video-voice` | Video and voice/audio tasks |
-| `agent-reviewer-1` | Code review |
-| `agent-reviewer-2` | Code review |
-
-Custom agents can be configured via environment variable or config file (see Configuration section).
-
 ## File Structure
 
 ```
@@ -191,6 +384,8 @@ hermes-cronjob/
 ├── task_templates.py       # Recurring task templates
 ├── queue_status.py         # CLI status helper
 ├── test_cronjob_manager.py # Test suite (36 tests)
+├── test_scheduler.py       # Scheduler tests (10 tests)
+├── tasks.json              # Task queue (runtime)
 ├── tasks.json.template     # Queue template
 ├── agents.json.template    # Agent configuration template
 ├── requirements.txt        # Dependencies (stdlib only)
@@ -236,12 +431,22 @@ Functions return error information in their response:
 - **Duplicate task** - `{"success": False, "error": "Duplicate task already pending"}`
 - **Invalid priority** - `{"success": False, "error": "Priority must be 1-5"}`
 
+## Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| Queue full | Remove stale tasks: `cm.cleanup_stale_tasks(24)` |
+| Task stuck in "running" | Mark failed: `cm.mark_failed(task_id, "timeout")` |
+| Rate limits | Verify old cron jobs are paused |
+| No tasks executing | Check cron job: `hermes cron list` |
+| Invalid agent error | Check `DEFAULT_AGENTS` or set `CRONJOB_AGENTS` env var |
+
 ## Testing
 
 ```bash
 # Run both offline suites (Python 3.11+)
-python test_cronjob_manager.py
-python -m unittest test_scheduler
+python test_cronjob_manager.py   # 36 tests
+python -m unittest test_scheduler # 10 tests
 ```
 
 ## Concurrency Safety
@@ -261,37 +466,6 @@ The manager uses three key mechanisms for safe concurrent access:
    - Write to temp file first
    - Rename to target (atomic on POSIX)
    - Prevents partial writes on crash
-
-## Task Templates
-
-The `task_templates.py` module defines recurring tasks for each agent.
-
-### List Available Templates
-```bash
-python task_templates.py list
-```
-
-### Seed Queue with All Recurring Tasks
-```bash
-python task_templates.py seed
-```
-
-### Seed Tasks for Specific Agent
-```bash
-python task_templates.py seed-agent --agent agent-developer-1
-```
-
-### Programmatic Usage
-```python
-from task_templates import seed_queue, seed_agent, list_templates
-
-# Add all recurring tasks (skips existing)
-result = seed_queue()
-print(f"Added {result['added_count']} tasks")
-
-# Add tasks for one agent
-result = seed_agent('agent-qa')
-```
 
 ## License
 
