@@ -167,19 +167,28 @@ change before resuming. Do not retry an uncertain outcome based on age alone.
 
 ## Valid Agents
 
-- `agent-qa` - Quality assurance
-- `agent-developer-1`, `agent-developer-2`, `agent-developer-3` - Development
-- `agent-designer` - Design work
-- `agent-reviewer-1`, `agent-reviewer-2` - Code review
-- `agent-ios` - iOS development
-- `agent-video` - Video processing
-- `agent-voice` - Voice/audio tasks
+The following agents are configured by default:
+
+| Agent | Purpose |
+|-------|--------|
+| `agent-jira` | Jira housekeeping, idle task monitoring |
+| `agent-designer` | Design work |
+| `agent-developer-1` | Development |
+| `agent-developer-2` | Development |
+| `agent-developer-3` | Development |
+| `agent-qa` | Quality assurance, testing |
+| `agent-video-voice` | Video and voice/audio tasks |
+| `agent-reviewer-1` | Code review |
+| `agent-reviewer-2` | Code review |
+
+Custom agents can be configured via environment variable or config file (see Configuration section).
 
 ## File Structure
 
 ```
 hermes-cronjob/
 ├── cronjob_manager.py      # Main module with full API
+├── task_templates.py       # Recurring task templates
 ├── queue_status.py         # CLI status helper
 ├── test_cronjob_manager.py # Test suite (36 tests)
 ├── tasks.json.template     # Queue template
@@ -252,6 +261,37 @@ The manager uses three key mechanisms for safe concurrent access:
    - Write to temp file first
    - Rename to target (atomic on POSIX)
    - Prevents partial writes on crash
+
+## Task Templates
+
+The `task_templates.py` module defines recurring tasks for each agent.
+
+### List Available Templates
+```bash
+python task_templates.py list
+```
+
+### Seed Queue with All Recurring Tasks
+```bash
+python task_templates.py seed
+```
+
+### Seed Tasks for Specific Agent
+```bash
+python task_templates.py seed-agent --agent agent-developer-1
+```
+
+### Programmatic Usage
+```python
+from task_templates import seed_queue, seed_agent, list_templates
+
+# Add all recurring tasks (skips existing)
+result = seed_queue()
+print(f"Added {result['added_count']} tasks")
+
+# Add tasks for one agent
+result = seed_agent('agent-qa')
+```
 
 ## License
 

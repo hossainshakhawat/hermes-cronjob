@@ -3,6 +3,14 @@
 
 This module defines standard recurring tasks for each agent.
 Use seed_queue() to initialize the queue with these tasks.
+
+Valid Agents (from DEFAULT_AGENTS in cronjob_manager.py):
+- agent-jira
+- agent-designer
+- agent-developer-1, agent-developer-2, agent-developer-3
+- agent-qa
+- agent-video-voice
+- agent-reviewer-1, agent-reviewer-2
 """
 
 import sys
@@ -23,7 +31,7 @@ RECURRING_TASKS = [
     # -------------------------------------------------------------------------
     {
         "name": "Jira Idle Task Monitor",
-        "agent": "agent-qa",
+        "agent": "agent-jira",
         "priority": 1,
         "body": """Monitor Jira for idle and unassigned tasks in project KAN.
 This task runs every 24 hours to ensure no work is stuck.
@@ -37,8 +45,7 @@ This task runs every 24 hours to ensure no work is stuck.
      - Development tasks → agent-developer-1/2/3 (round-robin)
      - QA tasks → agent-qa
      - Review tasks → agent-reviewer-1/agent-reviewer-2
-     - iOS tasks → agent-ios
-     - Video/Voice tasks → agent-video and agent-voice
+     - Video/Voice tasks → agent-video-voice
    - Add comment: "Auto-assigned to {agent} due to no assignment"
 
 2. **Idle Tasks (not picked for 6+ hours):**
@@ -231,11 +238,11 @@ Report: Ticket picked up and testing started."""
     },
     {
         "name": "Video/Voice Idle Pickup",
-        "agent": "agent-video",
+        "agent": "agent-video-voice",
         "priority": 4,
         "body": """Check Jira for unassigned video/voice tasks.
 
-1. Search for tickets with label 'agent-video' in 'To Do' status
+1. Search for tickets with label 'agent-video-voice' in 'To Do' status
 2. Sort by priority, pick the highest priority ticket
 3. Move ticket to 'In Progress'
 4. Start working on video/voice task
@@ -273,21 +280,6 @@ Report: Ticket picked up and review completed."""
 
 Project: KAN
 Report: Ticket picked up and review completed."""
-    },
-    {
-        "name": "iOS Developer Idle Pickup",
-        "agent": "agent-ios",
-        "priority": 4,
-        "body": """Check Jira for unassigned iOS development tasks.
-
-1. Search for tickets with label 'agent-ios' in 'To Do' status
-2. Sort by priority, pick the highest priority ticket
-3. Move ticket to 'In Progress'
-4. Start iOS development work
-5. Update ticket with progress
-
-Project: KAN
-Report: Ticket picked up and work started."""
     },
     
     # -------------------------------------------------------------------------
