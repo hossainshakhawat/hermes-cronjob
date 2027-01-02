@@ -36,9 +36,9 @@ This task runs every 24 hours to ensure no work is stuck.
      - Design tasks → agent-designer
      - Development tasks → agent-developer-1/2/3 (round-robin)
      - QA tasks → agent-qa
-     - Review tasks → agent-reviewer/agent-reviewer-2
-     - iOS tasks → agent-ios-developer
-     - Video/Voice tasks → agent-video-voice
+     - Review tasks → agent-reviewer-1/agent-reviewer-2
+     - iOS tasks → agent-ios
+     - Video/Voice tasks → agent-video and agent-voice
    - Add comment: "Auto-assigned to {agent} due to no assignment"
 
 2. **Idle Tasks (not picked for 6+ hours):**
@@ -231,11 +231,11 @@ Report: Ticket picked up and testing started."""
     },
     {
         "name": "Video/Voice Idle Pickup",
-        "agent": "agent-video-voice",
+        "agent": "agent-video",
         "priority": 4,
         "body": """Check Jira for unassigned video/voice tasks.
 
-1. Search for tickets with label 'agent-video-voice' in 'To Do' status
+1. Search for tickets with label 'agent-video' in 'To Do' status
 2. Sort by priority, pick the highest priority ticket
 3. Move ticket to 'In Progress'
 4. Start working on video/voice task
@@ -246,11 +246,11 @@ Report: Ticket picked up and work started."""
     },
     {
         "name": "Reviewer-1 Idle Pickup",
-        "agent": "agent-reviewer",
+        "agent": "agent-reviewer-1",
         "priority": 4,
         "body": """Check Jira for unassigned review tasks.
 
-1. Search for tickets with label 'agent-reviewer' in 'To Do' status
+1. Search for tickets with label 'agent-reviewer-1' in 'To Do' status
 2. Sort by priority, pick the highest priority ticket
 3. Move ticket to 'In Progress'
 4. Perform the review
@@ -276,11 +276,11 @@ Report: Ticket picked up and review completed."""
     },
     {
         "name": "iOS Developer Idle Pickup",
-        "agent": "agent-ios-developer",
+        "agent": "agent-ios",
         "priority": 4,
         "body": """Check Jira for unassigned iOS development tasks.
 
-1. Search for tickets with label 'agent-ios-developer' in 'To Do' status
+1. Search for tickets with label 'agent-ios' in 'To Do' status
 2. Sort by priority, pick the highest priority ticket
 3. Move ticket to 'In Progress'
 4. Start iOS development work
