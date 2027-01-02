@@ -47,9 +47,8 @@ DEFAULT_AGENTS = [
     'agent-developer-3',
     'agent-qa',
     'agent-video-voice',
-    'agent-reviewer',
-    'agent-reviewer-2',
-    'agent-ios-developer'
+    'agent-reviewer-1',
+    'agent-reviewer-2'
 ]
 
 def get_valid_agents():
