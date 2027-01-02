@@ -19,6 +19,52 @@ import cronjob_manager as cm
 
 RECURRING_TASKS = [
     # -------------------------------------------------------------------------
+    # Priority 1: Critical - Jira Housekeeping (runs every 24 hours)
+    # -------------------------------------------------------------------------
+    {
+        "name": "Jira Idle Task Monitor",
+        "agent": "agent-qa",
+        "priority": 1,
+        "body": """Monitor Jira for idle and unassigned tasks in project KAN.
+This task runs every 24 hours to ensure no work is stuck.
+
+**Check for these conditions:**
+
+1. **Unassigned Tasks:**
+   - Find tickets in 'To Do' with no agent label
+   - Assign to appropriate agent based on ticket type:
+     - Design tasks → agent-designer
+     - Development tasks → agent-developer-1/2/3 (round-robin)
+     - QA tasks → agent-qa
+     - Review tasks → agent-reviewer/agent-reviewer-2
+     - iOS tasks → agent-ios-developer
+     - Video/Voice tasks → agent-video-voice
+   - Add comment: "Auto-assigned to {agent} due to no assignment"
+
+2. **Idle Tasks (not picked for 6+ hours):**
+   - Find tickets in 'To Do' with agent label but idle > 6 hours
+   - Add comment pinging the agent: "@{agent} Please pick up this task - idle for {hours} hours"
+   - If idle > 24 hours, consider reassigning to another agent
+
+3. **Stale 'In Progress' Tasks:**
+   - Find tickets in 'In Progress' with no updates for 24+ hours
+   - Add comment asking for status update
+
+4. **Pending Reviews:**
+   - Find tickets in 'In Review' status
+   - Check if reviewer agent has been notified
+   - If not reviewed for 6+ hours, ping reviewer: "@{reviewer} Please review this task"
+
+**Report:**
+- Number of unassigned tasks found and assigned
+- Number of idle tasks pinged
+- Number of stale tasks flagged
+- Number of pending reviews pinged
+
+Project: KAN"""
+    },
+    
+    # -------------------------------------------------------------------------
     # Priority 2: High - PR Automation
     # -------------------------------------------------------------------------
     {
@@ -52,36 +98,54 @@ Report: PRs addressed and comments resolved."""
     },
     
     # -------------------------------------------------------------------------
-    # Priority 3: Normal - QA Tasks
+    # Priority 3: Normal - QA Tasks (only for PRs with QA tickets)
     # -------------------------------------------------------------------------
     {
-        "name": "QA Re-review PRs",
+        "name": "QA Test PRs with QA Tickets",
         "agent": "agent-qa",
         "priority": 3,
-        "body": """Re-review PRs that have new commits since last review.
+        "body": """Test PRs that have associated QA tickets in Jira.
 
-For each PR in project KAN:
-1. Check if new commits exist since last review
-2. If yes, review the new changes
-3. Verify review comments were addressed
-4. Approve if fixes are good, or request more changes
-5. Update Jira ticket with review status
+**IMPORTANT: Only test PRs that have a linked QA ticket (KAN-xxx with label 'agent-qa').**
+Do NOT test every PR - only those explicitly assigned for QA.
 
-Report: PRs reviewed and verdicts."""
+For each QA ticket in 'To Do' or 'In Progress':
+1. Find the linked PR from the ticket
+2. Clone/pull the PR branch
+3. Run the test suite
+4. Perform manual testing as specified in ticket
+5. Document results in Jira ticket
+6. If tests pass: Approve PR, move ticket to 'Done'
+7. If tests fail: Request changes on PR, add details to ticket
+
+Report: QA tickets processed and their results.
+
+Project: KAN"""
     },
     {
         "name": "PR Fan-out",
         "agent": "agent-qa",
         "priority": 3,
-        "body": """Create QA and reviewer tickets for new PRs.
+        "body": """Create QA and reviewer tickets for new PRs that need them.
 
-For each new PR without linked QA ticket:
-1. Create a QA test ticket in Jira
-2. Create a code review ticket
-3. Link tickets to the PR
-4. Assign appropriate agent labels
+**Only create QA tickets for PRs that require testing:**
+- PRs with label 'needs-qa' or 'testing-required'
+- PRs that modify core functionality
+- PRs with significant code changes (>100 lines)
 
-Report: Tickets created for new PRs."""
+**Skip QA tickets for:**
+- Documentation-only PRs
+- Config/minor changes
+- PRs already with linked QA tickets
+
+For each qualifying new PR:
+1. Create a QA test ticket in Jira with label 'agent-qa'
+2. Link ticket to the PR
+3. Set appropriate priority based on PR urgency
+
+Report: Tickets created for PRs needing QA.
+
+Project: KAN"""
     },
     
     # -------------------------------------------------------------------------
@@ -153,10 +217,13 @@ Report: Ticket picked up and work started."""
         "priority": 4,
         "body": """Check Jira for unassigned QA tasks.
 
+**Only pick up tickets with label 'agent-qa'.**
+Do not pick up random PRs for testing.
+
 1. Search for tickets with label 'agent-qa' in 'To Do' status
 2. Sort by priority, pick the highest priority ticket
 3. Move ticket to 'In Progress'
-4. Start testing
+4. Start testing as specified in the ticket
 5. Document test results and update ticket
 
 Project: KAN
